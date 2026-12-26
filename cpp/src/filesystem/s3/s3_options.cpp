@@ -19,6 +19,8 @@
 #include <aws/core/auth/AWSCredentialsProviderChain.h>
 #include <aws/core/auth/AWSCredentialsProvider.h>
 #include <aws/core/client/DefaultRetryStrategy.h>
+#include <algorithm>
+#include <random>
 #include <aws/identity-management/auth/STSAssumeRoleCredentialsProvider.h>
 
 #include <arrow/util/logging.h>
@@ -77,6 +79,42 @@ std::shared_ptr<S3RetryStrategy> S3RetryStrategy::GetAwsDefaultRetryStrategy(int
 std::shared_ptr<S3RetryStrategy> S3RetryStrategy::GetAwsStandardRetryStrategy(int64_t max_attempts) {
   return std::make_shared<AwsRetryStrategy>(
       std::make_shared<Aws::Client::StandardRetryStrategy>(static_cast<long>(max_attempts)));  // NOLINT: runtime/int
+}
+
+class ThrottleRetryStrategy : public S3RetryStrategy {
+  public:
+  ThrottleRetryStrategy(int64_t max_attempts, int64_t base_delay_ms, int64_t max_delay_ms)
+      : max_attempts_(max_attempts), base_delay_ms_(base_delay_ms), max_delay_ms_(max_delay_ms) {}
+
+  bool ShouldRetry(const AWSErrorDetail& error, int64_t attempted_retries) override {
+    if (attempted_retries + 1 >= max_attempts_) {
+      return false;
+    }
+    // The AWS SDK maps unknown error codes such as FOS's "TooManyRequest" to UNKNOWN with
+    // should_retry == false.
+    if (error.exception_name == "TooManyRequest" || error.exception_name == "TooManyRequests" ||
+        error.exception_name == "SlowDown") {
+      return true;
+    }
+    return error.should_retry;
+  }
+
+  int64_t CalculateDelayBeforeNextRetry(const AWSErrorDetail& error, int64_t attempted_retries) override {
+    int64_t cap = std::min<int64_t>(max_delay_ms_, base_delay_ms_ << std::min<int64_t>(attempted_retries, 10));
+    thread_local std::mt19937_64 rng{std::random_device{}()};
+    return std::uniform_int_distribution<int64_t>(cap / 2, cap)(rng);
+  }
+
+  private:
+  int64_t max_attempts_;
+  int64_t base_delay_ms_;
+  int64_t max_delay_ms_;
+};
+
+std::shared_ptr<S3RetryStrategy> S3RetryStrategy::GetThrottleRetryStrategy(int64_t max_attempts,
+                                                                           int64_t base_delay_ms,
+                                                                           int64_t max_delay_ms) {
+  return std::make_shared<ThrottleRetryStrategy>(max_attempts, base_delay_ms, max_delay_ms);
 }
 
 // -----------------------------------------------------------------------

@@ -48,6 +48,11 @@ class S3RetryStrategy {
   static std::shared_ptr<S3RetryStrategy> GetAwsDefaultRetryStrategy(int64_t max_attempts);
   /// Returns a stock AWS Standard retry strategy.
   static std::shared_ptr<S3RetryStrategy> GetAwsStandardRetryStrategy(int64_t max_attempts);
+  /// Returns a strategy that retries throttling (exception names TooManyRequest, TooManyRequests,
+  /// SlowDown) and every error the AWS SDK marks retryable, with capped exponential backoff and jitter.
+  static std::shared_ptr<S3RetryStrategy> GetThrottleRetryStrategy(int64_t max_attempts = 8,
+                                                                    int64_t base_delay_ms = 200,
+                                                                    int64_t max_delay_ms = 3000);
 };
 
 /// Options for using a proxy for S3

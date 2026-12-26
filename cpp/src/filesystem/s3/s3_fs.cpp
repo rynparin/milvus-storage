@@ -213,6 +213,7 @@ void S3FileSystemProducer::InitS3() {
 
 arrow::Result<S3Options> S3FileSystemProducer::CreateS3Options() {
   S3Options options;
+  options.retry_strategy = S3RetryStrategy::GetThrottleRetryStrategy();
   arrow::util::Uri uri_parser;
 
   // Three cases:
